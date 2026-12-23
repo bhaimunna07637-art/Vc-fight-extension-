@@ -5,10 +5,10 @@ import time
 from pytgcalls import filters as call_filters
 from pytgcalls.types import (
     ChatUpdate,
-    Device,
     Direction,
     ExternalMedia,
     GroupCallConfig,
+    InputDevice,
     MediaStream,
     RecordStream,
     StreamEnded,
@@ -48,8 +48,8 @@ AUDIO_PARAMS = AudioParameters(
 VC_LOCK = asyncio.Lock()
 
 AUTO_MUTE = False
-SILENCE_TIMEOUT = 1.0  # seconds of silence before auto‑mute
-_last_audio_time = {}   # chat_id -> timestamp of last audio received from record VC
+SILENCE_TIMEOUT = 1.0
+_last_audio_time = {}
 
 def set_automute(state: bool):
     global AUTO_MUTE
@@ -58,7 +58,6 @@ def set_automute(state: bool):
 def get_automute():
     return AUTO_MUTE
 
-# ---------- Status resolution ----------
 _MUTE_STATUS_STRINGS = ("MUTED_CALL", "MUTED")
 _UNMUTE_STATUS_STRINGS = ("UNMUTED_CALL", "UNMUTED")
 
@@ -86,7 +85,6 @@ def _build_all_status_flags():
 
 ALL_CHAT_UPDATE_FLAGS = _build_all_status_flags()
 
-# ---------- Core functions ----------
 async def join_record_vc():
     try:
         if get_room(LOGGER_ID):
@@ -150,14 +148,13 @@ async def leave_all_vcs():
         await leave_play_vc(cid)
     await set_control_vc(None)
 
-# ---------- Mute / Unmute API ----------
 async def mute_vc(chat_id):
     try:
         await call.mute(chat_id)
         room = get_room(chat_id)
         if room:
             room.muted = True
-            room.force_muted = True   # permanent until unmute command
+            room.force_muted = True
             room.silence_muted = False
         return True
     except Exception as e:
@@ -181,7 +178,6 @@ async def unmute_vc(chat_id, clear_force=True):
         logger.error("unmute error %s: %s", chat_id, e)
         return False
 
-# ---------- Watchdog for admin/force mute ----------
 async def _is_self_unmuted(chat_id):
     try:
         participants = await call.get_participants(chat_id)
@@ -204,21 +200,17 @@ async def mute_watchdog():
             state = await _is_self_unmuted(chat_id)
             if state is None:
                 continue
-            # If force_muted is True, we must keep the bot muted
             if room.force_muted:
-                if state:  # bot is unmuted → re‑mute
+                if state:
                     try:
                         await call.mute(chat_id)
                         room.muted = True
-                        logger.info(f"Watchdog re‑muted {chat_id}")
+                        logger.info(f"Watchdog re-muted {chat_id}")
                     except Exception as e:
-                        logger.warning(f"Re‑mute failed {chat_id}: {e}")
-                # else stay muted
+                        logger.warning(f"Re-mute failed {chat_id}: {e}")
             else:
-                # Normal sync: if not force_muted, update room.muted based on actual state
                 room.muted = not state
 
-# ---------- Silence watchdog ----------
 async def silence_watchdog():
     logger.info("Silence watchdog started (checking every 1 sec)")
     while True:
@@ -228,30 +220,26 @@ async def silence_watchdog():
             room = get_room(chat_id)
             if not room:
                 continue
-            # Do not silence if force_muted is True (admin/command mute)
             if room.force_muted:
                 continue
             last_time = _last_audio_time.get(chat_id, 0)
             if now - last_time > SILENCE_TIMEOUT:
-                # No audio for timeout → mute if not already muted
                 if not room.muted:
                     try:
                         await call.mute(chat_id)
                         room.muted = True
                         room.silence_muted = True
-                        logger.info(f"🔇 Auto-muted {chat_id} due to silence")
+                        logger.info(f"Auto-muted {chat_id} due to silence")
                     except Exception as e:
                         logger.warning(f"Auto-mute failed {chat_id}: {e}")
 
-# ---------- Audio forwarding + auto‑unmute on audio ----------
-@call.on_update(call_filters.stream_frame(Direction.INCOMING, Device.MICROPHONE))
+@call.on_update(call_filters.stream_frame(Direction.INCOMING, InputDevice.MICROPHONE))
 async def on_audio_frame(_, update: StreamFrames):
     if update.chat_id != LOGGER_ID:
         return
     if not update.frames:
         return
 
-    # Update last audio time for all play VCs
     now = time.time()
     for chat_id in list(get_play_rooms()):
         _last_audio_time[chat_id] = now
@@ -266,7 +254,6 @@ async def on_audio_frame(_, update: StreamFrames):
         if not room:
             continue
 
-        # If force_muted is True (admin or command mute), we keep muted and skip
         if room.force_muted:
             try:
                 await call.mute(chat_id)
@@ -276,21 +263,18 @@ async def on_audio_frame(_, update: StreamFrames):
                 pass
             continue
 
-        # If we are muted (by silence), auto‑unmute because we have audio
         if room.muted:
             try:
                 await call.unmute(chat_id)
                 room.muted = False
                 room.silence_muted = False
-                logger.info(f"🔊 Auto-unmuted {chat_id} due to audio")
+                logger.info(f"Auto-unmuted {chat_id} due to audio")
             except Exception as e:
                 logger.warning(f"Auto-unmute failed {chat_id}: {e}")
-                # If unmute fails, skip sending
                 continue
 
-        # Now send audio frame
         try:
-            await call.send_frame(chat_id, Device.MICROPHONE, processed)
+            await call.send_frame(chat_id, InputDevice.MICROPHONE, processed)
         except Exception as e:
             if "not in a call" in str(e).lower():
                 remove_play_room(chat_id)
@@ -298,7 +282,6 @@ async def on_audio_frame(_, update: StreamFrames):
                 continue
             logger.warning("send frame error %s: %s", chat_id, e)
 
-# ---------- Stream end / VC closed ----------
 @call.on_update(call_filters.stream_end())
 async def on_stream_end(_, update: StreamEnded):
     cid = update.chat_id
@@ -321,7 +304,6 @@ async def on_vc_closed(_, update: ChatUpdate):
     _last_audio_time.pop(cid, None)
     logger.info("Voice chat closed or bot kicked from: %s", cid)
 
-# ---------- Admin mute/unmute handlers ----------
 @call.on_update(call_filters.chat_update(ALL_CHAT_UPDATE_FLAGS))
 async def on_chat_update(_, update: ChatUpdate):
     cid = update.chat_id
@@ -344,14 +326,13 @@ async def on_chat_update(_, update: ChatUpdate):
 
     if status in UNMUTE_STATUSES:
         if room.force_muted:
-            # Block unmute – re-mute immediately
             try:
                 await call.mute(cid)
                 room.muted = True
                 room.force_muted = True
                 logger.info(f"Blocked admin unmute for {cid}")
             except Exception as e:
-                logger.warning(f"Re‑mute failed {cid}: {e}")
+                logger.warning(f"Re-mute failed {cid}: {e}")
         else:
             room.muted = False
             room.silence_muted = False
@@ -387,22 +368,20 @@ async def on_participant_update(_, update):
             await call.mute(chat_id)
         except:
             pass
-        logger.info(f"🔇 Admin muted bot in {chat_id} (participant update)")
+        logger.info(f"Admin muted bot in {chat_id} (participant update)")
     else:
         if room.force_muted:
-            # Block unmute
             try:
                 await call.mute(chat_id)
                 room.muted = True
                 room.force_muted = True
-                logger.info(f"⛔ Admin unmute blocked in {chat_id}")
+                logger.info(f"Admin unmute blocked in {chat_id}")
             except Exception as e:
-                logger.warning(f"Re‑mute failed {chat_id}: {e}")
+                logger.warning(f"Re-mute failed {chat_id}: {e}")
         else:
             room.muted = False
             room.silence_muted = False
 
-# ---------- Dependency check ----------
 def assert_media_runtime_dependencies():
     try:
         import numpy
