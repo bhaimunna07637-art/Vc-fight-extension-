@@ -51,15 +51,33 @@ AUTO_MUTE = False
 SILENCE_TIMEOUT = 1.0
 _last_audio_time = {}
 
+# ================= WS MIC MODE =================
+# True  -> Chrome extension (WS) se audio aayega, LOGGER VC ka audio ignore
+# False -> LOGGER VC se record karke broadcast (purana behaviour)
+USE_WS_MIC = True
+
+
+def set_ws_mic(state: bool):
+    global USE_WS_MIC
+    USE_WS_MIC = bool(state)
+
+
+def get_ws_mic():
+    return USE_WS_MIC
+
+
 def set_automute(state: bool):
     global AUTO_MUTE
     AUTO_MUTE = state
 
+
 def get_automute():
     return AUTO_MUTE
 
+
 _MUTE_STATUS_STRINGS = ("MUTED_CALL", "MUTED")
 _UNMUTE_STATUS_STRINGS = ("UNMUTED_CALL", "UNMUTED")
+
 
 def _resolve_statuses(status_strings):
     found = []
@@ -69,8 +87,10 @@ def _resolve_statuses(status_strings):
             found.append(status)
     return tuple(found)
 
+
 MUTE_STATUSES = _resolve_statuses(_MUTE_STATUS_STRINGS)
 UNMUTE_STATUSES = _resolve_statuses(_UNMUTE_STATUS_STRINGS)
+
 
 def _build_all_status_flags():
     flags = None
@@ -83,7 +103,9 @@ def _build_all_status_flags():
         flags = value if flags is None else (flags | value)
     return flags
 
+
 ALL_CHAT_UPDATE_FLAGS = _build_all_status_flags()
+
 
 async def join_record_vc():
     try:
@@ -98,6 +120,7 @@ async def join_record_vc():
     except Exception as e:
         logger.error("record join error: %s", e)
         return False
+
 
 async def join_play_vc(chat_id: int):
     try:
@@ -119,6 +142,7 @@ async def join_play_vc(chat_id: int):
         logger.error("play join error %s: %s", chat_id, e)
         return False
 
+
 async def leave_record_vc():
     try:
         await call.leave_call(LOGGER_ID)
@@ -126,6 +150,7 @@ async def leave_record_vc():
         pass
     delete_room(LOGGER_ID)
     await set_recorder_joined(False)
+
 
 async def leave_play_vc(chat_id):
     try:
@@ -137,16 +162,19 @@ async def leave_play_vc(chat_id):
     recent = get_recent_play_room()
     await set_control_vc(recent if recent else None)
 
+
 async def leave_recent_play_vc():
     cid = get_recent_play_room()
     if cid:
         await leave_play_vc(cid)
+
 
 async def leave_all_vcs():
     await leave_record_vc()
     for cid in list(get_play_rooms()):
         await leave_play_vc(cid)
     await set_control_vc(None)
+
 
 async def mute_vc(chat_id):
     try:
@@ -160,6 +188,7 @@ async def mute_vc(chat_id):
     except Exception as e:
         logger.error("mute error %s: %s", chat_id, e)
         return False
+
 
 async def unmute_vc(chat_id, clear_force=True):
     try:
@@ -178,6 +207,7 @@ async def unmute_vc(chat_id, clear_force=True):
         logger.error("unmute error %s: %s", chat_id, e)
         return False
 
+
 async def _is_self_unmuted(chat_id):
     try:
         participants = await call.get_participants(chat_id)
@@ -188,6 +218,7 @@ async def _is_self_unmuted(chat_id):
         if getattr(p, "is_self", False):
             return not getattr(p, "muted", False)
     return None
+
 
 async def mute_watchdog():
     logger.info("Mute watchdog started (checking every 1 sec)")
@@ -211,10 +242,14 @@ async def mute_watchdog():
             else:
                 room.muted = not state
 
+
 async def silence_watchdog():
     logger.info("Silence watchdog started (checking every 1 sec)")
     while True:
         await asyncio.sleep(1)
+        # Agar WS mic (extension) active hai to silence watchdog skip karo
+        if USE_WS_MIC:
+            continue
         now = time.time()
         for chat_id in list(get_play_rooms()):
             room = get_room(chat_id)
@@ -233,8 +268,13 @@ async def silence_watchdog():
                     except Exception as e:
                         logger.warning(f"Auto-mute failed {chat_id}: {e}")
 
+
 @call.on_update(call_filters.stream_frame(Direction.INCOMING, Device.MICROPHONE))
 async def on_audio_frame(_, update: StreamFrames):
+    # Agar WS mic (extension) active hai to LOGGER VC ka audio ignore karo
+    if USE_WS_MIC:
+        return
+
     if update.chat_id != LOGGER_ID:
         return
     if not update.frames:
@@ -282,6 +322,7 @@ async def on_audio_frame(_, update: StreamFrames):
                 continue
             logger.warning("send frame error %s: %s", chat_id, e)
 
+
 @call.on_update(call_filters.stream_end())
 async def on_stream_end(_, update: StreamEnded):
     cid = update.chat_id
@@ -289,6 +330,7 @@ async def on_stream_end(_, update: StreamEnded):
     remove_play_room(cid)
     _last_audio_time.pop(cid, None)
     logger.info("Stream ended for chat: %s", cid)
+
 
 @call.on_update(
     call_filters.chat_update(
@@ -303,6 +345,7 @@ async def on_vc_closed(_, update: ChatUpdate):
     remove_play_room(cid)
     _last_audio_time.pop(cid, None)
     logger.info("Voice chat closed or bot kicked from: %s", cid)
+
 
 @call.on_update(call_filters.chat_update(ALL_CHAT_UPDATE_FLAGS))
 async def on_chat_update(_, update: ChatUpdate):
@@ -336,6 +379,7 @@ async def on_chat_update(_, update: ChatUpdate):
         else:
             room.muted = False
             room.silence_muted = False
+
 
 @call.on_update()
 async def on_participant_update(_, update):
@@ -381,6 +425,7 @@ async def on_participant_update(_, update):
         else:
             room.muted = False
             room.silence_muted = False
+
 
 def assert_media_runtime_dependencies():
     try:

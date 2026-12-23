@@ -1,5 +1,6 @@
 # ws_server.py
 import os
+import time
 import logging
 
 from fastapi import FastAPI, WebSocket
@@ -11,6 +12,7 @@ from bridge import (
     get_room,
     remove_play_room,
     delete_room,
+    _last_audio_time,
 )
 from clients import call
 from pytgcalls.types import Device
@@ -47,6 +49,11 @@ async def handle_pcm(pcm_bytes: bytes):
     """Chrome se aaya PCM → process_audio → send_frame"""
     if not pcm_bytes:
         return
+
+    # _last_audio_time update karo (silence watchdog ke liye)
+    now = time.time()
+    for chat_id in list(get_play_rooms()):
+        _last_audio_time[chat_id] = now
 
     processed = process_audio([pcm_bytes])
 
