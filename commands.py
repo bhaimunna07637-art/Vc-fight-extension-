@@ -10,6 +10,7 @@ from pyrogram.errors import (
 )
 import asyncio
 import logging
+import os
 
 from clients import bot, assistant
 from config import OWNER_ID
@@ -38,6 +39,16 @@ from audio_engine import (
 import bridge
 
 logger = logging.getLogger(__name__)
+
+
+# ================= WS URL HELPER =================
+def get_ws_url():
+    """Railway ka public domain se WS URL banao"""
+    domain = os.environ.get("RAILWAY_PUBLIC_DOMAIN")
+    if domain:
+        return f"wss://{domain}/ws"
+    # Fallback — aapka Railway domain
+    return "wss://worker-production-6db5c237.up.railway.app/ws"
 
 
 # ================= VC JOIN FAILED MESSAGE =================
@@ -107,7 +118,7 @@ async def help_cmd(_, message: Message):
 `/join -100xxxxxxxx` ➜ VC join (chat ID only)
 `/joingroup <chat_id | @username | link>` ➜ Join group (no VC)
 `/leave` ➜ Leave current VC
-`/record` ➜ Start/stop recording
+`/record` ➜ Start/stop recording + Chrome extension link
 `/listvc` ➜ Show all active VCs
 
 ━━━━━━━━━━━━━━━━━━
@@ -357,8 +368,15 @@ async def vc_cmd(_, message):
         if cmd == "record":
             ok = await bridge.join_record_vc()
             if ok:
-                return await message.reply("✅ Recorder joined.")
-            # If bridge returns False instead of raising, show the hint
+                ws_url = get_ws_url()
+                await message.reply(
+                    f"✅ **Recorder joined.**\n\n"
+                    f"🎙 **Chrome Extension URL:**\n"
+                    f"`{ws_url}`\n\n"
+                    f"👉 Ye URL extension me daalo aur **Start Mic** dabao.\n"
+                    f"Ab aap bolenge to VC me broadcast hoga 🎉"
+                )
+                return
             return await send_vc_join_error(message)
         if cmd == "join":
             if len(args) < 2:
@@ -368,7 +386,6 @@ async def vc_cmd(_, message):
             if ok:
                 await message.reply(f"✅ Joined VC: `{chat_id}`")
             else:
-                # bridge returned False — likely VC not active / assistant not in group
                 await send_vc_join_error(message)
     except Exception as e:
         await send_vc_join_error(message, e)
