@@ -5,7 +5,6 @@ import time
 from pytgcalls import filters as call_filters
 from pytgcalls.types import (
     ChatUpdate,
-    Direction,
     ExternalMedia,
     GroupCallConfig,
     InputDevice,
@@ -15,6 +14,7 @@ from pytgcalls.types import (
     StreamFrames,
     UpdatedGroupCallParticipant,
 )
+from pytgcalls.types.stream.direction import Direction
 from pytgcalls.types.raw import AudioParameters
 
 from clients import call
