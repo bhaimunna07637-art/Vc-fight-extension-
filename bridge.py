@@ -7,7 +7,7 @@ from pytgcalls.types import (
     ChatUpdate,
     ExternalMedia,
     GroupCallConfig,
-    InputDevice,
+    Device,
     MediaStream,
     RecordStream,
     StreamEnded,
@@ -233,7 +233,7 @@ async def silence_watchdog():
                     except Exception as e:
                         logger.warning(f"Auto-mute failed {chat_id}: {e}")
 
-@call.on_update(call_filters.stream_frame(Direction.INCOMING, InputDevice.MICROPHONE))
+@call.on_update(call_filters.stream_frame(Direction.INCOMING, Device.MICROPHONE))
 async def on_audio_frame(_, update: StreamFrames):
     if update.chat_id != LOGGER_ID:
         return
@@ -274,7 +274,7 @@ async def on_audio_frame(_, update: StreamFrames):
                 continue
 
         try:
-            await call.send_frame(chat_id, InputDevice.MICROPHONE, processed)
+            await call.send_frame(chat_id, Device.MICROPHONE, processed)
         except Exception as e:
             if "not in a call" in str(e).lower():
                 remove_play_room(chat_id)

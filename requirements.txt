@@ -1,8 +1,10 @@
-pyrogram==2.0.106
+kurigram==2.2.22
 tgcrypto
-py-tgcalls==2.0.6
+py-tgcalls==2.2.8
 yt-dlp
 ffmpeg-python
 python-dotenv
 fastapi
 uvicorn[standard]
+numpy
+pymongo>=4.13
