@@ -435,3 +435,63 @@ def _extract_chat_id(result):
 # ================= JOIN GROUP (ONLY JOIN, NO VC) =================
 @bot.on_message(filters.command("joingroup"))
 @owner_only
+async def joingroup_cmd(_, message: Message):
+    args = message.text.split(maxsplit=1)
+    if len(args) < 2:
+        return await message.reply(
+            "Usage:\n/joingroup <chat_id> | @username | t.me/joinchat/... | t.me/+..."
+        )
+    target = args[1].strip()
+    chat_id = None
+    try:
+        if target.lstrip('-').isdigit():
+            chat_id = int(target)
+            await assistant.join_chat(chat_id)
+        elif target.startswith(("https://t.me/joinchat/", "https://t.me/+", "t.me/joinchat/", "t.me/+")):
+            result = await assistant.join_chat(target)
+            chat_id = _extract_chat_id(result)
+        else:
+            username = target.lstrip('@')
+            result = await assistant.join_chat(username)
+            chat_id = _extract_chat_id(result)
+    except Exception as e:
+        return await message.reply(f"❌ Failed: {e}")
+    if chat_id is None:
+        return await message.reply("❌ Could not resolve.")
+    await message.reply(f"✅ Joined: `{chat_id}`")
+
+
+# ================= LEAVE =================
+@bot.on_message(filters.command("leave"))
+@owner_only
+async def leave_cmd(_, message):
+    await bridge.leave_record_vc()
+    await bridge.leave_recent_play_vc()
+    await message.reply("✅ Left VC.")
+
+
+# ================= SUDO HANDLER =================
+@bot.on_message(filters.command(["sudoadd", "sudodel", "sudolist"]))
+async def sudo_handler(_, message):
+    if not message.from_user or message.from_user.id != OWNER_ID:
+        return await message.reply("⛔ Owner only.")
+    cmd = message.command[0].lower()
+    if cmd == "sudolist":
+        sudoers = await get_sudoers()
+        if not sudoers:
+            return await message.reply("❌ Empty list.")
+        text = "📋 Sudo list:\n" + "\n".join(f"• `{uid}`" for uid in sudoers)
+        return await message.reply(text)
+    uid = None
+    if message.reply_to_message and message.reply_to_message.from_user:
+        uid = message.reply_to_message.from_user.id
+    else:
+        if len(message.command) < 2:
+            return await message.reply("❌ Missing user ID.")
+        uid = int(message.command[1])
+    if cmd == "sudoadd":
+        await add_sudoer(uid)
+        await message.reply(f"✅ Added sudo: `{uid}`")
+    elif cmd == "sudodel":
+        await del_sudoer(uid)
+        await message.reply(f"❌ Removed sudo: `{uid}`")
