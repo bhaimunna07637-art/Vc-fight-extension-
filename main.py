@@ -2,7 +2,6 @@ import asyncio
 import signal
 import sys
 import logging
-import threading
 
 from pytgcalls import idle
 
@@ -17,8 +16,6 @@ from clients import (
 
 from db import get_startup_state
 from pyrogram.errors import FloodWait
-
-from ws_server import run_ws_server
 
 logger = logging.getLogger(__name__)
 
@@ -90,10 +87,6 @@ async def main():
     # Start silence watchdog (auto-mute on silence)
     asyncio.create_task(bridge.silence_watchdog())
     logger.info("Silence watchdog started.")
-
-    # 👇 Chrome extension ke liye WebSocket server
-    threading.Thread(target=run_ws_server, daemon=True).start()
-    logger.info("WS mic server started")
 
     # Load state
     try:

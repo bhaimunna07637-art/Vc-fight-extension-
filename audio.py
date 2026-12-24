@@ -1,14 +1,18 @@
 import numpy as np
 from audio_engine import get_audio_levels, VOLUME_LEVELS, BASS_LEVELS, TREBLE_LEVELS
-
+from room_state import get_room, get_recent_play_room
 
 def make_silent_frame(size=3840):
     return np.zeros(size // 2, dtype=np.int16).tobytes()
 
-
 def process_audio(raw_frames):
     if not raw_frames:
         return b""
+
+    active_chat = get_recent_play_room()
+    room = get_room(active_chat) if active_chat else None
+    if room and room.muted:
+        return make_silent_frame(len(raw_frames[0]))
 
     frame_len = len(raw_frames[0]) // 2
     mixed = np.zeros(frame_len, dtype=np.float32)

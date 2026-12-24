@@ -10,7 +10,6 @@ from pyrogram.errors import (
 )
 import asyncio
 import logging
-import os
 
 from clients import bot, assistant
 from config import OWNER_ID
@@ -39,16 +38,6 @@ from audio_engine import (
 import bridge
 
 logger = logging.getLogger(__name__)
-
-
-# ================= WS URL HELPER =================
-def get_ws_url():
-    """Railway ka public domain se WS URL banao"""
-    domain = os.environ.get("RAILWAY_PUBLIC_DOMAIN")
-    if domain:
-        return f"wss://{domain}/ws"
-    # Fallback — aapka Railway domain
-    return "wss://worker-production-6db5c237.up.railway.app/ws"
 
 
 # ================= VC JOIN FAILED MESSAGE =================
@@ -118,8 +107,7 @@ async def help_cmd(_, message: Message):
 `/join -100xxxxxxxx` ➜ VC join (chat ID only)
 `/joingroup <chat_id | @username | link>` ➜ Join group (no VC)
 `/leave` ➜ Leave current VC
-`/record` ➜ Extension mic mode + WS link
-`/mic on|off` ➜ WS mic (extension) ON/OFF
+`/record` ➜ Start/stop recording
 `/listvc` ➜ Show all active VCs
 
 ━━━━━━━━━━━━━━━━━━
@@ -259,7 +247,6 @@ async def status_cmd(_, message):
         f"• Bass: {settings['bass']}/100\n"
         f"• Treble: {settings['treble']}/100\n"
         f"• Voice mode: `{settings.get('voice_mode','normal')}`\n"
-        f"• WS Mic (Extension): {'ON' if bridge.get_ws_mic() else 'OFF'}\n"
         f"• Active VCs: {len(play_rooms)}"
     )
     if play_rooms:
@@ -359,35 +346,6 @@ async def automute_cmd(_, message):
         await message.reply("❌ Use on/off.")
 
 
-# ================= MIC MODE (WS EXTENSION) =================
-@bot.on_message(filters.command("mic"))
-@owner_only
-async def mic_cmd(_, message):
-    if len(message.command) < 2:
-        state = "ON" if bridge.get_ws_mic() else "OFF"
-        return await message.reply(
-            f"🎙 WS Mic (Extension): **{state}**\n"
-            f"Usage: `/mic on` (extension se audio) | `/mic off` (LOGGER VC se record)"
-        )
-    arg = message.command[1].lower()
-    if arg == "on":
-        bridge.set_ws_mic(True)
-        ws_url = get_ws_url()
-        await message.reply(
-            f"✅ **WS Mic (Extension) ON**\n\n"
-            f"🎙 **Chrome Extension URL:**\n`{ws_url}`\n\n"
-            f"👉 Extension me URL daalo aur **Start Mic** dabao."
-        )
-    elif arg == "off":
-        bridge.set_ws_mic(False)
-        await message.reply(
-            "✅ **WS Mic OFF** — ab LOGGER VC se record hoke broadcast hoga.\n"
-            "Recorder join karne ke liye `/record` use karo."
-        )
-    else:
-        await message.reply("❌ Use `on` ya `off`.")
-
-
 # ================= JOIN / RECORD =================
 @bot.on_message(filters.command(["record", "join"]))
 @owner_only
@@ -397,17 +355,11 @@ async def vc_cmd(_, message):
     cmd = message.command[0].lower()
     try:
         if cmd == "record":
-            # Extension mic mode ON karo (LOGGER VC join mat karo)
-            bridge.set_ws_mic(True)
-            ws_url = get_ws_url()
-            await message.reply(
-                f"✅ **Extension mic mode ON.**\n\n"
-                f"🎙 **Chrome Extension URL:**\n"
-                f"`{ws_url}`\n\n"
-                f"👉 Ye URL extension me daalo aur **Start Mic** dabao.\n"
-                f"Ab aap bolenge to VC me broadcast hoga 🎉"
-            )
-            return
+            ok = await bridge.join_record_vc()
+            if ok:
+                return await message.reply("✅ Recorder joined.")
+            # If bridge returns False instead of raising, show the hint
+            return await send_vc_join_error(message)
         if cmd == "join":
             if len(args) < 2:
                 return await message.reply("Usage: /join -100xxxxxxxx")
@@ -416,6 +368,7 @@ async def vc_cmd(_, message):
             if ok:
                 await message.reply(f"✅ Joined VC: `{chat_id}`")
             else:
+                # bridge returned False — likely VC not active / assistant not in group
                 await send_vc_join_error(message)
     except Exception as e:
         await send_vc_join_error(message, e)
